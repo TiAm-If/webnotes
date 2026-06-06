@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>随记 · 在线记事本</title>
+<style>
+  :root {
+    --bg: #f8f9fa;
+    --surface: #ffffff;
+    --border: #e0e0e0;
+    --text: #1a1a2e;
+    --text2: #6b7280;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-light: #eef2ff;
+    --danger: #ef4444;
+    --danger-hover: #dc2626;
+    --shadow: 0 1px 3px rgba(0,0,0,0.08);
+    --shadow-lg: 0 10px 25px rgba(0,0,0,0.12);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  [data-theme="dark"] {
+    --bg: #0f0f23;
+    --surface: #1a1a2e;
+    --border: #2d2d44;
+    --text: #e2e8f0;
+    --text2: #94a3b8;
+    --accent: #818cf8;
+    --accent-hover: #6366f1;
+    --accent-light: #1e1b4b;
+    --danger: #f87171;
+    --danger-hover: #ef4444;
+    --shadow: 0 1px 3px rgba(0,0,0,0.3);
+    --shadow-lg: 0 10px 25px rgba(0,0,0,0.4);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background .2s, color .2s;
+    overflow: hidden;
+  }
+  .app { display:flex; height:100vh; }
+
+  /* ===== Loading / Error ===== */
+  .loading-screen {
+    position: fixed; inset:0; z-index:999;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    background:var(--bg); gap:16px;
+  }
+  .loading-screen .spinner {
+    width:36px; height:36px;
+    border:3px solid var(--border);
+    border-top-color:var(--accent);
+    border-radius:50%;
+    animation:spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .loading-screen p { color:var(--text2); font-size:14px; }
+  .loading-screen .err {
+    color:var(--danger); font-size:14px;
+    text-align:center; line-height:1.6;
+    max-width:400px;
+  }
+  .loading-screen .retry-btn {
+    margin-top:8px; padding:8px 20px;
+    background:var(--accent); color:#fff;
+    border:none; border-radius:var(--radius-sm);
+    font-size:14px; cursor:pointer;
+  }
+
+  /* ===== Sidebar ===== */
+  .sidebar {
+    width:300px; min-width:300px;
+    background:var(--surface);
+    border-right:1px solid var(--border);
+    display:flex; flex-direction:column;
+    transition:transform .3s, background .2s, border .2s;
+    z-index:100;
+  }
+  .sidebar-hd {
+    padding:16px; border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:10px; flex-shrink:0;
+  }
+  .sidebar-hd h1 { font-size:18px; font-weight:700; flex:1; letter-spacing:-.3px; }
+  .sidebar-hd .logo { font-size:22px; }
+  .sidebar-acts { display:flex; gap:6px; }
+  .sidebar-acts button {
+    width:34px; height:34px; border:none; border-radius:var(--radius-sm);
+    background:transparent; color:var(--text2);
+    cursor:pointer; font-size:18px; line-height:1;
+    display:flex; align-items:center; justify-content:center;
+    transition:background .2s, color .2s;
+  }
+  .sidebar-acts button:hover { background:var(--accent-light); color:var(--accent); }
+  .sidebar-acts button:active { transform:scale(.95); }
+
+  .search-box { padding:12px 16px; border-bottom:1px solid var(--border); flex-shrink:0; }
+  .search-box input {
+    width:100%; padding:9px 12px 9px 36px;
+    border:1px solid var(--border); border-radius:var(--radius-sm);
+    background:var(--bg); color:var(--text);
+    font-size:14px; outline:none;
+    transition:border .2s, box-shadow .2s;
+  }
+  .search-box input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,70,229,0.15); }
+  .search-wrap { position:relative; }
+  .search-wrap .icon {
+    position:absolute; left:12px; top:50%; transform:translateY(-50%);
+    color:var(--text2); font-size:14px; pointer-events:none;
+  }
+
+  .note-list { flex:1; overflow-y:auto; padding:8px 0; }
+  .note-list::-webkit-scrollbar { width:6px; }
+  .note-list::-webkit-scrollbar-track { background:transparent; }
+  .note-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+  .note-itm {
+    padding:12px 16px; cursor:pointer;
+    border-left:3px solid transparent;
+    transition:background .2s, border .2s; position:relative;
+  }
+  .note-itm:hover { background:var(--accent-light); }
+  .note-itm.active { background:var(--accent-light); border-left-color:var(--accent); }
+  .note-itm .tt { font-size:14px; font-weight:600; margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .note-itm .pv { font-size:12px; color:var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .note-itm .mt { font-size:11px; color:var(--text2); margin-top:4px; opacity:.7; }
+  .note-itm .del {
+    position:absolute; right:8px; top:50%; transform:translateY(-50%);
+    width:28px; height:28px; border:none; border-radius:6px;
+    background:transparent; color:var(--text2);
+    cursor:pointer; font-size:16px; line-height:1;
+    display:none; align-items:center; justify-content:center;
+    transition:background .2s, color .2s;
+  }
+  .note-itm:hover .del { display:flex; }
+  .note-itm .del:hover { background:rgba(239,68,68,0.15); color:var(--danger); }
+
+  .empty-note { text-align:center; padding:40px 20px; color:var(--text2); font-size:14px; }
+  .empty-note .big-icon { font-size:48px; margin-bottom:12px; opacity:.5; }
+
+  /* ===== Main ===== */
+  .main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .toolbar {
+    padding:12px 20px; border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:10px;
+    flex-shrink:0; flex-wrap:wrap;
+    background:var(--surface); transition:background .2s, border .2s;
+  }
+  .toolbar .tt-input {
+    flex:1; min-width:120px; font-size:18px; font-weight:700;
+    border:none; background:transparent; color:var(--text);
+    outline:none; padding:4px 0;
+  }
+  .toolbar .tt-input::placeholder { color:var(--text2); opacity:.6; }
+  .tb-acts { display:flex; align-items:center; gap:6px; }
+  .tb-acts button {
+    width:34px; height:34px; border:none; border-radius:var(--radius-sm);
+    background:transparent; color:var(--text2);
+    cursor:pointer; font-size:16px; line-height:1;
+    display:inline-flex; align-items:center; justify-content:center;
+    transition:background .2s, color .2s;
+  }
+  .tb-acts button:hover { background:var(--accent-light); color:var(--accent); }
+  .tb-acts button:active { transform:scale(.95); }
+
+  .editor-wrap { flex:1; position:relative; background:var(--surface); transition:background .2s; }
+  .editor-wrap textarea {
+    width:100%; height:100%;
+    padding:24px 28px; border:none; resize:none;
+    font-family:'SF Mono','Fira Code','Consolas',monospace;
+    font-size:15px; line-height:1.8;
+    background:transparent; color:var(--text);
+    outline:none; transition:color .2s;
+  }
+  .editor-wrap textarea::placeholder { color:var(--text2); opacity:.4; }
+  .editor-wrap textarea::-webkit-scrollbar { width:8px; }
+  .editor-wrap textarea::-webkit-scrollbar-track { background:transparent; }
+  .editor-wrap textarea::-webkit-scrollbar-thumb { background:var(--border); border-radius:4px; }
+
+  .status-bar {
+    padding:8px 20px; border-top:1px solid var(--border);
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:12px; color:var(--text2);
+    flex-shrink:0; flex-wrap:wrap; gap:4px;
+    background:var(--surface); transition:background .2s, border .2s;
+  }
+  .status-bar .si { display:flex; align-items:center; gap:6px; }
+  .status-bar .si .dot { width:6px; height:6px; border-radius:50%; display:inline-block; }
+  .status-bar .si .dot.saved { background:#22c55e; }
+  .status-bar .si .dot.dirty { background:#f59e0b; }
+  .status-bar .si .dot.saving { background:var(--accent); animation:pulse .8s infinite; }
+  @keyframes pulse { 0%,100%{opacity:.4} 50%{opacity:1} }
+
+  .empty-state {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:100%; color:var(--text2); text-align:center; padding:40px;
+  }
+  .empty-state .icon { font-size:64px; margin-bottom:20px; opacity:.4; }
+  .empty-state h2 { font-size:22px; font-weight:600; margin-bottom:8px; color:var(--text); }
+  .empty-state p { font-size:14px; max-width:360px; line-height:1.6; }
+  .empty-state .cbtn {
+    margin-top:20px; padding:10px 24px;
+    background:var(--accent); color:#fff;
+    border:none; border-radius:var(--radius-sm);
+    font-size:14px; font-weight:600; cursor:pointer;
+    transition:background .2s, transform .2s;
+  }
+  .empty-state .cbtn:hover { background:var(--accent-hover); transform:translateY(-1px); }
+
+  /* ===== Overlay / Mobile ===== */
+  .sidebar-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:90; }
+  .menu-toggle { display:none; width:34px; height:34px; border:none; border-radius:var(--radius-sm); background:transparent; color:var(--text2); cursor:pointer; font-size:20px; line-height:1; }
+  .menu-toggle:hover { background:var(--accent-light); color:var(--accent); }
+
+  @media (max-width:768px) {
+    .sidebar { position:fixed; left:0; top:0; bottom:0; transform:translateX(-100%); box-shadow:var(--shadow-lg); }
+    .sidebar.open { transform:translateX(0); }
+    .sidebar-overlay.open { display:block; }
+    .menu-toggle { display:inline-flex; }
+    .toolbar { padding:10px 14px; }
+    .toolbar .tt-input { font-size:16px; }
+    .editor-wrap textarea { padding:16px 18px; font-size:14px; }
+  }
+  @media (max-width:480px) {
+    .status-bar { font-size:11px; padding:6px 14px; }
+    .note-itm { padding:10px 14px; }
+    .note-itm .del { display:flex; }
+    .sidebar { width:85vw; min-width:auto; }
+  }
+
+  .toast {
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+    padding:10px 20px; border-radius:var(--radius-sm);
+    background:var(--surface); color:var(--text);
+    box-shadow:var(--shadow-lg); font-size:13px; font-weight:500;
+    z-index:200; opacity:0; transition:opacity .3s;
+    border:1px solid var(--border); pointer-events:none;
+  }
+  .toast.show { opacity:1; }
+
+  @media print { .sidebar,.toolbar,.status-bar { display:none!important; } .editor-wrap textarea { padding:0; } }
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div class="loading-screen" id="loadingScreen">
+  <div class="spinner"></div>
+  <p>加载笔记中…</p>
+</div>
+
+<div class="app" style="display:none;" id="app">
+  <div class="sidebar-overlay" id="overlay"></div>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-hd">
+      <span class="logo">📝</span>
+      <h1>随记</h1>
+      <div class="sidebar-acts">
+        <button onclick="createNote()" title="新建笔记">✚</button>
+        <button onclick="toggleTheme()" title="切换主题" id="themeBtn">🌙</button>
+      </div>
+    </div>
+    <div class="search-box">
+      <div class="search-wrap">
+        <span class="icon">🔍</span>
+        <input type="text" id="search" placeholder="搜索笔记..." oninput="filterNotes()">
+      </div>
+    </div>
+    <div class="note-list" id="noteList"></div>
+  </aside>
+
+  <main class="main">
+    <div class="toolbar">
+      <button class="menu-toggle" id="menuBtn" onclick="toggleSidebar()" title="菜单">☰</button>
+      <input type="text" class="tt-input" id="titleInput" placeholder="笔记标题" oninput="onTitleChange()">
+      <div class="tb-acts">
+        <button onclick="exportNote()" title="导出 TXT">📥</button>
+        <button onclick="deleteCurrent()" title="删除" id="delBtn">🗑</button>
+      </div>
+    </div>
+
+    <div class="editor-wrap">
+      <div class="empty-state" id="emptyState">
+        <div class="icon">📒</div>
+        <h2>开始记录</h2>
+        <p>新建一篇笔记，内容会同步到所有设备。</p>
+        <button class="cbtn" onclick="createNote()">✚ 新建笔记</button>
+      </div>
+      <textarea id="editor" placeholder="开始写下你的想法…" oninput="onContentChange()" style="display:none;"></textarea>
+    </div>
+
+    <div class="status-bar">
+      <span id="wordCount">0 字符</span>
+      <div class="si">
+        <span id="saveStatus">已同步</span>
+        <span class="dot saved" id="saveDot"></span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================
+//  State
+// ============================================================
+let notes = [];
+let curId = null;
+let saveTimer = null;
+let loading = true;
+
+const THEME_KEY = 'casual_theme';
+
+// ============================================================
+//  API
+// ============================================================
+async function api(method, path, body) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || '请求失败');
+  }
+  return res.json();
+}
+
+async function fetchNotes() {
+  return api('GET', '/api/notes');
+}
+
+async function createNoteOnServer(title, content) {
+  return api('POST', '/api/notes', { title, content });
+}
+
+async function updateNoteOnServer(id, data) {
+  return api('PUT', `/api/notes/${id}`, data);
+}
+
+async function deleteNoteOnServer(id) {
+  return api('DELETE', `/api/notes/${id}`);
+}
+
+// ============================================================
+//  Init
+// ============================================================
+async function init() {
+  loadTheme();
+  try {
+    notes = await fetchNotes();
+  } catch (e) {
+    document.getElementById('loadingScreen').innerHTML = `
+      <div class="err">❌ 无法连接到服务器<br>${esc(e.message)}</div>
+      <button class="retry-btn" onclick="location.reload()">重新加载</button>
+    `;
+    return;
+  }
+  document.getElementById('loadingScreen').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  render();
+  if (notes.length) select(notes[0].id);
+  else showEmpty();
+  setupKeyboard();
+  document.getElementById('overlay').addEventListener('click', closeSidebar);
+}
+
+// ============================================================
+//  Data
+// ============================================================
+function getNote(id) { return notes.find(n => n.id === id); }
+
+async function createNote() {
+  try {
+    const n = await createNoteOnServer('', '');
+    notes.unshift(n);
+    render(); select(n.id);
+    setTimeout(() => {
+      const ed = document.getElementById('editor');
+      if (ed.style.display !== 'none') ed.focus();
+    }, 100);
+    closeSidebar();
+    toast('✅ 新笔记');
+  } catch (e) {
+    toast('❌ 创建失败: ' + e.message);
+  }
+}
+
+async function deleteNote(id) {
+  if (!confirm('确定删除？')) return;
+  const idx = notes.findIndex(n => n.id === id);
+  if (idx === -1) return;
+  try {
+    await deleteNoteOnServer(id);
+    notes.splice(idx, 1);
+    render();
+    if (curId === id) {
+      curId = null;
+      if (notes.length) select(notes[Math.min(idx, notes.length - 1)].id);
+      else showEmpty();
+    }
+    toast('🗑 已删除');
+  } catch (e) {
+    toast('❌ 删除失败: ' + e.message);
+  }
+}
+
+function deleteCurrent() { if (curId) deleteNote(curId); }
+
+async function saveCurrent() {
+  if (!curId) return;
+  const n = getNote(curId);
+  if (!n) return;
+  const title = document.getElementById('titleInput').value || '';
+  const content = document.getElementById('editor').value;
+  try {
+    setStatus('saving', '同步中…');
+    await updateNoteOnServer(curId, { title, content });
+    n.title = title;
+    n.content = content;
+    n.updatedAt = Date.now();
+    setStatus('saved', '已同步');
+    render();
+  } catch (e) {
+    setStatus('dirty', '同步失败');
+    console.warn('Save failed:', e);
+  }
+}
+
+// ============================================================
+//  Selection / Rendering
+// ============================================================
+function select(id) {
+  curId = id;
+  const n = getNote(id);
+  if (!n) { showEmpty(); return; }
+  document.getElementById('emptyState').style.display = 'none';
+  const ed = document.getElementById('editor');
+  ed.style.display = 'block'; ed.value = n.content;
+  document.getElementById('titleInput').value = n.title;
+  render(); updateDelBtn();
+  const el = document.querySelector(`.note-itm[data-id="${id}"]`);
+  if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  countWords(); setStatus('saved', '已同步');
+}
+
+function render() {
+  const q = document.getElementById('search').value.toLowerCase().trim();
+  let list = q
+    ? notes.filter(n => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
+    : notes;
+  const c = document.getElementById('noteList');
+  if (!list.length) {
+    c.innerHTML = q
+      ? `<div class="empty-note"><div class="big-icon">🔍</div>没有匹配的笔记</div>`
+      : `<div class="empty-note"><div class="big-icon">📝</div>还没有笔记<br>点击左上角 ✚ 新建</div>`;
+    return;
+  }
+  c.innerHTML = list.map(n => {
+    const act = n.id === curId ? 'active' : '';
+    const pv = n.content.replace(/\n/g, ' ').slice(0, 60) || '（空白）';
+    const tm = fmt(n.updatedAt);
+    return `<div class="note-itm ${act}" data-id="${n.id}" onclick="select('${n.id}')">
+      <div class="tt">${esc(n.title) || '无题'}</div>
+      <div class="pv">${esc(pv)}</div>
+      <div class="mt">${tm}</div>
+      <button class="del" onclick="event.stopPropagation();deleteNote('${n.id}')">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function showEmpty() {
+  document.getElementById('emptyState').style.display = 'flex';
+  document.getElementById('editor').style.display = 'none';
+  document.getElementById('editor').value = '';
+  document.getElementById('titleInput').value = '';
+  document.getElementById('wordCount').textContent = '0 字符';
+  updateDelBtn(); render(); setStatus('saved', '已同步');
+}
+
+function updateDelBtn() {
+  const b = document.getElementById('delBtn');
+  b.style.opacity = curId ? '1' : '.3';
+  b.style.pointerEvents = curId ? 'auto' : 'none';
+}
+
+function countWords() {
+  const t = document.getElementById('editor').value;
+  document.getElementById('wordCount').textContent =
+    `${t.length} 字符 | ${t.trim() ? t.trim().split(/\s+/).length : 0} 词`;
+}
+
+// ============================================================
+//  Input Handlers
+// ============================================================
+function onContentChange() {
+  if (!curId) return;
+  const n = getNote(curId); if (!n) return;
+  n.content = document.getElementById('editor').value;
+  n.title = document.getElementById('titleInput').value || '';
+  n.updatedAt = Date.now();
+  countWords();
+  clearTimeout(saveTimer);
+  setStatus('dirty', '未同步');
+  saveTimer = setTimeout(saveCurrent, 600);
+}
+
+function onTitleChange() {
+  if (!curId) return;
+  const n = getNote(curId); if (!n) return;
+  n.title = document.getElementById('titleInput').value || '';
+  n.updatedAt = Date.now();
+  clearTimeout(saveTimer);
+  setStatus('dirty', '未同步');
+  saveTimer = setTimeout(saveCurrent, 600);
+}
+
+function filterNotes() { render(); }
+
+function setStatus(s, t) {
+  document.getElementById('saveDot').className = 'dot ' + s;
+  document.getElementById('saveStatus').textContent = t;
+}
+
+// ============================================================
+//  Theme
+// ============================================================
+function loadTheme() {
+  const t = localStorage.getItem(THEME_KEY) || 'light';
+  document.documentElement.setAttribute('data-theme', t);
+  document.getElementById('themeBtn').textContent = t === 'dark' ? '☀️' : '🌙';
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const nxt = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', nxt);
+  localStorage.setItem(THEME_KEY, nxt);
+  document.getElementById('themeBtn').textContent = nxt === 'dark' ? '☀️' : '🌙';
+}
+
+// ============================================================
+//  Export
+// ============================================================
+function exportNote() {
+  if (!curId) return;
+  const n = getNote(curId); if (!n) return;
+  const t = n.title || '无题';
+  dl(t + '.txt', `# ${t}\n${n.content}`);
+  toast('📥 已导出');
+}
+function dl(name, content) {
+  const b = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = name;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(a.href);
+}
+
+// ============================================================
+//  Sidebar
+// ============================================================
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('overlay').classList.toggle('open');
+}
+function closeSidebar() {
+  if (window.innerWidth <= 768) {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('overlay').classList.remove('open');
+  }
+}
+
+// ============================================================
+//  Keyboard
+// ============================================================
+function setupKeyboard() {
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'n') { e.preventDefault(); createNote(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Delete' && curId) { e.preventDefault(); deleteNote(curId); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveCurrent(); toast('💾 已同步'); }
+    if (e.key === 'Escape') closeSidebar();
+  });
+}
+
+// ============================================================
+//  Utility
+// ============================================================
+function fmt(ts) {
+  const d = new Date(ts), n = new Date(), diff = n - d;
+  if (diff < 60000) return '刚刚';
+  if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+  if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+  if (diff < 172800000) return '昨天';
+  if (d.getFullYear() === n.getFullYear())
+    return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function toast(m) {
+  const e = document.getElementById('toast');
+  e.textContent = m; e.classList.add('show');
+  clearTimeout(e._h);
+  e._h = setTimeout(() => e.classList.remove('show'), 2000);
+}
+
+// ============================================================
+//  Start
+// ============================================================
+init();
+</script>
+</body>
+</html>
